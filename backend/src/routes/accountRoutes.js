@@ -13,5 +13,6 @@ router.post('/', accountController.createAccount);
 router.get('/:id', accountController.getAccountDetail);
 router.put('/:id', accountController.updateAccount);
 router.patch('/:id/status', accountController.updateAccountStatus);
+router.patch('/:id/reset-password', accountController.resetStaffPassword);
 
 module.exports = router;

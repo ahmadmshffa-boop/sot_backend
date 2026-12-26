@@ -21,7 +21,7 @@ function parseCorsOrigins(rawOrigin) {
   }
   return String(rawOrigin)
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 }
 
@@ -51,6 +51,15 @@ function getEnv() {
       apiUrl: process.env.FONNTE_API_URL || 'https://api.fonnte.com/send',
       token: process.env.FONNTE_TOKEN || '',
     },
+    smtp: {
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port: parsePositiveInt(process.env.SMTP_PORT, 587),
+      secure: parseBoolean(process.env.SMTP_SECURE, false),
+      user: process.env.SMTP_USER || '',
+      pass: process.env.SMTP_PASS || '',
+      from: process.env.MAIL_FROM || 'Teteth Laundry <no-reply@tetehlaundry.local>',
+    },
+    resetOtpExpiresMinutes: parsePositiveInt(process.env.RESET_OTP_EXPIRES_MINUTES, 15),
   };
 }
 

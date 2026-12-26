@@ -245,6 +245,18 @@ async function updateStatusById(connection, id, status) {
   return findById(id, connection);
 }
 
+/**
+ * Memperbarui password_hash pengguna di dalam transaksi SQL.
+ */
+async function updatePasswordHash(connection, id, passwordHash) {
+  const sql = `
+    UPDATE users
+    SET password_hash = ?
+    WHERE id = ?
+  `;
+  await connection.execute(sql, [passwordHash, id]);
+}
+
 module.exports = {
   toPublicUser,
   findAuthByIdentifier,
@@ -257,4 +269,5 @@ module.exports = {
   createAccount,
   updateAccountById,
   updateStatusById,
+  updatePasswordHash,
 };

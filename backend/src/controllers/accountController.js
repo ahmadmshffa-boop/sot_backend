@@ -5,6 +5,7 @@ const {
   validateCreateAccountPayload,
   validateUpdateAccountPayload,
   validateUpdateStatusPayload,
+  validateAdminResetPasswordPayload,
 } = require('../middleware/validate');
 const { sendSuccess } = require('../utils/response');
 
@@ -89,10 +90,27 @@ async function updateAccountStatus(req, res, next) {
   }
 }
 
+async function resetStaffPassword(req, res, next) {
+  try {
+    const id = parsePositiveId(req.params.id);
+    const payload = validateAdminResetPasswordPayload(req.body);
+    const result = await accountService.resetStaffPassword(id, payload, req.user);
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: result.message,
+      data: result.data,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   listAccounts,
   createAccount,
   getAccountDetail,
   updateAccount,
   updateAccountStatus,
+  resetStaffPassword,
 };

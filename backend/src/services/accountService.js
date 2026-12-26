@@ -1,9 +1,12 @@
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const AppError = require('../utils/AppError');
 const db = require('../config/db');
 const userRepository = require('../repositories/userRepository');
+const passwordResetRepository = require('../repositories/passwordResetRepository');
 
 const BCRYPT_SALT_ROUNDS = 10;
+const ADMIN_RECOVERY_TOKEN_MINUTES = 30;
 
 /**
  * Menghasilkan username unik dari prefix email apabila form tidak mengirimkan field username.
@@ -172,10 +175,66 @@ async function updateAccountStatus(id, status, actorUser) {
   });
 }
 
+/**
+ * Mereset password akun STAFF oleh ADMIN.
+ * Mendukung mode instruksi (token sementara RST-XXXXXXXX) atau pengaturan password baru langsung.
+ */
+async function resetStaffPassword(id, payload, actorUser) {
+  return db.withTransaction(async (connection) => {
+    const target = await userRepository.findByIdForUpdate(connection, id);
+    if (!target) {
+      throw new AppError(404, 'Akun pengguna tidak ditemukan', 'ACCOUNT_NOT_FOUND');
+    }
+
+    if (Number(target.id) === Number(actorUser.id)) {
+      throw new AppError(
+        403,
+        'Gunakan fitur lupa password untuk mengatur ulang password akun Anda sendiri.',
+        'SELF_PASSWORD_RESET_FORBIDDEN'
+      );
+    }
+
+    if (target.role !== 'STAFF') {
+      throw new AppError(
+        403,
+        'Admin hanya dapat mereset password akun dengan role STAFF.',
+        'ADMIN_RESET_ONLY_STAFF'
+      );
+    }
+
+    if (payload.mode === 'instruction') {
+      const recoveryToken = `RST-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const tokenHash = crypto.createHash('sha256').update(recoveryToken).digest('hex');
+
+      await passwordResetRepository.invalidateActiveTokensByUserId(connection, target.id);
+      await passwordResetRepository.createResetToken(connection, {
+        userId: target.id,
+        tokenHash,
+        expiresMinutes: ADMIN_RECOVERY_TOKEN_MINUTES,
+      });
+
+      return {
+        message: 'Instruksi dan token pemulihan sementara berhasil dibuat.',
+        data: { recoveryToken },
+      };
+    }
+
+    const passwordHash = await bcrypt.hash(payload.password, BCRYPT_SALT_ROUNDS);
+    await userRepository.updatePasswordHash(connection, target.id, passwordHash);
+    await passwordResetRepository.invalidateActiveTokensByUserId(connection, target.id);
+
+    return {
+      message: 'Password akun staff berhasil diperbarui.',
+      data: null,
+    };
+  });
+}
+
 module.exports = {
   listAccounts,
   getAccountById,
   createAccount,
   updateAccount,
   updateAccountStatus,
+  resetStaffPassword,
 };

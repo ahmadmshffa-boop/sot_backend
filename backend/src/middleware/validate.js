@@ -634,6 +634,121 @@ function validateSendWhatsAppPayload(body = {}) {
   };
 }
 
+/**
+ * Validasi payload lupa password (POST /auth/forgot-password).
+ */
+function validateForgotPasswordPayload(body = {}) {
+  const errors = [];
+  if (!isNonEmptyString(body.email)) {
+    errors.push({ field: 'email', message: 'Email wajib diisi' });
+  } else if (!EMAIL_REGEX.test(body.email.trim()) || body.email.trim().length > 150) {
+    errors.push({ field: 'email', message: 'Format email tidak valid' });
+  }
+
+  if (errors.length > 0) {
+    throw buildValidationError(errors, 422, 'Email pemulihan tidak valid');
+  }
+
+  return {
+    email: body.email.trim().toLowerCase(),
+  };
+}
+
+/**
+ * Validasi payload verifikasi token/OTP reset password (POST /auth/verify-reset-token).
+ */
+function validateVerifyResetTokenPayload(body = {}) {
+  const errors = [];
+  if (!isNonEmptyString(body.email)) {
+    errors.push({ field: 'email', message: 'Email wajib diisi' });
+  } else if (!EMAIL_REGEX.test(body.email.trim())) {
+    errors.push({ field: 'email', message: 'Format email tidak valid' });
+  }
+
+  if (!isNonEmptyString(body.token)) {
+    errors.push({ field: 'token', message: 'Kode OTP/token wajib diisi' });
+  }
+
+  if (errors.length > 0) {
+    throw buildValidationError(errors, 400, 'Email dan kode OTP/token wajib diisi');
+  }
+
+  return {
+    email: body.email.trim().toLowerCase(),
+    token: body.token.trim(),
+  };
+}
+
+/**
+ * Validasi payload reset password publik (POST /auth/reset-password).
+ */
+function validateResetPasswordPayload(body = {}) {
+  const errors = [];
+  if (!isNonEmptyString(body.email)) {
+    errors.push({ field: 'email', message: 'Email wajib diisi' });
+  } else if (!EMAIL_REGEX.test(body.email.trim())) {
+    errors.push({ field: 'email', message: 'Format email tidak valid' });
+  }
+
+  if (!isNonEmptyString(body.token)) {
+    errors.push({ field: 'token', message: 'Kode OTP/token wajib diisi' });
+  }
+
+  if (typeof body.password !== 'string' || body.password.length === 0) {
+    errors.push({ field: 'password', message: 'Password baru wajib diisi' });
+  } else if (body.password.length < 8 || body.password.length > 100) {
+    errors.push({ field: 'password', message: 'Password baru minimal 8 karakter' });
+  }
+
+  if (typeof body.confirmPassword !== 'string' || body.confirmPassword.length === 0) {
+    errors.push({ field: 'confirmPassword', message: 'Konfirmasi password wajib diisi' });
+  } else if (body.password !== body.confirmPassword) {
+    errors.push({ field: 'confirmPassword', message: 'Konfirmasi password tidak cocok' });
+  }
+
+  if (errors.length > 0) {
+    throw buildValidationError(errors, 422, 'Data reset password tidak valid');
+  }
+
+  return {
+    email: body.email.trim().toLowerCase(),
+    token: body.token.trim(),
+    password: body.password,
+  };
+}
+
+/**
+ * Validasi payload reset password akun STAFF oleh ADMIN (PATCH /admin/accounts/:id/reset-password).
+ * Mendukung mode "instruction" atau langsung mengatur password baru.
+ */
+function validateAdminResetPasswordPayload(body = {}) {
+  if (body.mode === 'instruction') {
+    return { mode: 'instruction' };
+  }
+
+  const errors = [];
+  if (typeof body.password !== 'string' || body.password.length === 0) {
+    errors.push({ field: 'password', message: 'Password baru wajib diisi' });
+  } else if (body.password.length < 8 || body.password.length > 100) {
+    errors.push({ field: 'password', message: 'Password baru minimal 8 karakter' });
+  }
+
+  if (typeof body.confirmPassword !== 'string' || body.confirmPassword.length === 0) {
+    errors.push({ field: 'confirmPassword', message: 'Konfirmasi password wajib diisi' });
+  } else if (body.password !== body.confirmPassword) {
+    errors.push({ field: 'confirmPassword', message: 'Konfirmasi password tidak cocok' });
+  }
+
+  if (errors.length > 0) {
+    throw buildValidationError(errors, 422, 'Data reset password staff tidak valid');
+  }
+
+  return {
+    mode: 'password',
+    password: body.password,
+  };
+}
+
 module.exports = {
   ALLOWED_ROLES,
   ALLOWED_STATUSES,
@@ -659,4 +774,8 @@ module.exports = {
   validateReportDateRangeQuery,
   validateStoreSettingsPayload,
   validateSendWhatsAppPayload,
+  validateForgotPasswordPayload,
+  validateVerifyResetTokenPayload,
+  validateResetPasswordPayload,
+  validateAdminResetPasswordPayload,
 };
