@@ -407,4 +407,41 @@ describe('Teteth Laundry Backend — Lupa Password (OTP) & Reset Staff oleh Admi
     });
     assert.equal(staffLoginNew.status, 200);
   });
+
+  it('mailer.sendPasswordResetOtp mengirim lewat Brevo HTTP API jika BREVO_API_KEY dikonfigurasi', async () => {
+    delete require.cache[require.resolve('../src/utils/mailer')];
+    const freshMailer = require('../src/utils/mailer');
+    const originalFetch = globalThis.fetch;
+    const prevKey = process.env.BREVO_API_KEY;
+    const prevSender = process.env.BREVO_SENDER_EMAIL;
+
+    let captured = null;
+    process.env.BREVO_API_KEY = 'xkeysib-test-brevo-key';
+    process.env.BREVO_SENDER_EMAIL = 'laundryteteh885@gmail.com';
+    globalThis.fetch = async (url, options) => {
+      captured = { url, headers: options.headers, body: JSON.parse(options.body) };
+      return { ok: true, status: 201, async json() { return { messageId: 'msg-123' }; } };
+    };
+
+    try {
+      await freshMailer.sendPasswordResetOtp({
+        to: 'brodikancayana@gmail.com',
+        name: 'Staf Operasional',
+        otp: '654321',
+        expiresMinutes: 15,
+      });
+
+      assert.equal(captured.url, 'https://api.brevo.com/v3/smtp/email');
+      assert.equal(captured.headers['api-key'], 'xkeysib-test-brevo-key');
+      assert.equal(captured.body.sender.email, 'laundryteteh885@gmail.com');
+      assert.equal(captured.body.to[0].email, 'brodikancayana@gmail.com');
+      assert.equal(captured.body.textContent.includes('654321'), true);
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (prevKey === undefined) delete process.env.BREVO_API_KEY;
+      else process.env.BREVO_API_KEY = prevKey;
+      if (prevSender === undefined) delete process.env.BREVO_SENDER_EMAIL;
+      else process.env.BREVO_SENDER_EMAIL = prevSender;
+    }
+  });
 });

@@ -59,6 +59,12 @@ function getEnv() {
       pass: process.env.SMTP_PASS || '',
       from: process.env.MAIL_FROM || 'Teteth Laundry <no-reply@tetehlaundry.local>',
     },
+    brevo: {
+      apiKey: process.env.BREVO_API_KEY || '',
+      apiUrl: process.env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email',
+      senderName: process.env.BREVO_SENDER_NAME || 'Teteth Laundry',
+      senderEmail: process.env.BREVO_SENDER_EMAIL || '',
+    },
     resetOtpExpiresMinutes: parsePositiveInt(process.env.RESET_OTP_EXPIRES_MINUTES, 15),
   };
 }

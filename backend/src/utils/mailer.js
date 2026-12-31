@@ -2,11 +2,16 @@ const nodemailer = require('nodemailer');
 const AppError = require('./AppError');
 const { getEnv } = require('../config/env');
 
+const MAIL_TIMEOUT_MS = 10000;
+
 function createTransporter(smtp) {
   return nodemailer.createTransport({
     host: smtp.host,
     port: smtp.port,
     secure: smtp.secure,
+    connectionTimeout: MAIL_TIMEOUT_MS,
+    greetingTimeout: MAIL_TIMEOUT_MS,
+    socketTimeout: 15000,
     auth: {
       user: String(smtp.user || '').trim(),
       pass: String(smtp.pass || '').replace(/\s+/g, ''),
@@ -14,22 +19,100 @@ function createTransporter(smtp) {
   });
 }
 
-/**
- * Mengirim email berisi kode OTP 6 digit untuk pemulihan password Teteth Laundry.
- */
-async function sendPasswordResetOtp({ to, name, otp, expiresMinutes = 15 }) {
-  const { smtp } = getEnv();
+function resolveBrevoSender(brevo, smtp) {
+  const explicitEmail = String(brevo.senderEmail || '').trim();
+  if (explicitEmail) {
+    return {
+      name: String(brevo.senderName || 'Teteth Laundry').trim(),
+      email: explicitEmail,
+    };
+  }
 
-  if (!smtp.user || !smtp.pass) {
+  const fromMatch = String(smtp.from || '').match(/<([^>]+)>/);
+  const fallbackEmail = (fromMatch ? fromMatch[1] : smtp.user || '').trim();
+
+  return {
+    name: String(brevo.senderName || 'Teteth Laundry').trim(),
+    email: fallbackEmail,
+  };
+}
+
+/**
+ * Mengirim email melalui Brevo Transactional Email HTTP API (port 443 HTTPS — aman untuk Railway Free/Trial).
+ */
+async function sendViaBrevo({ brevo, smtp, to, safeName, subject, textBody, htmlBody }) {
+  const sender = resolveBrevoSender(brevo, smtp);
+  if (!sender.email) {
     throw new AppError(
       500,
-      'Konfigurasi SMTP email belum tersedia. Lengkapi SMTP_USER dan SMTP_PASS pada file .env.',
-      'SMTP_NOT_CONFIGURED'
+      'Email pengirim Brevo belum dikonfigurasi. Isi BREVO_SENDER_EMAIL pada environment variables.',
+      'BREVO_SENDER_MISSING'
     );
   }
 
-  const transporter = createTransporter(smtp);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MAIL_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(brevo.apiUrl, {
+      method: 'POST',
+      headers: {
+        'api-key': String(brevo.apiKey).trim(),
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: to, name: safeName }],
+        subject,
+        textContent: textBody,
+        htmlContent: htmlBody,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const errBody = await response.json();
+        detail = errBody?.message || errBody?.code || '';
+      } catch (_) {
+        detail = '';
+      }
+      if (process.env.NODE_ENV !== 'test') {
+        console.error('[Brevo Error]', response.status, detail);
+      }
+      throw new AppError(
+        502,
+        'Gagal mengirim email OTP pemulihan password. Periksa konfigurasi Brevo API.',
+        'MAIL_SEND_FAILED'
+      );
+    }
+  } catch (err) {
+    if (err instanceof AppError) {
+      throw err;
+    }
+    if (process.env.NODE_ENV !== 'test') {
+      console.error('[Brevo Network Error]', err.name, err.message);
+    }
+    throw new AppError(
+      502,
+      'Gagal mengirim email OTP pemulihan password. Periksa konfigurasi Brevo API.',
+      'MAIL_SEND_FAILED'
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Mengirim email berisi kode OTP 6 digit untuk pemulihan password Teteth Laundry.
+ * Memprioritaskan Brevo HTTP API jika BREVO_API_KEY diisi; fallback ke SMTP (nodemailer).
+ */
+async function sendPasswordResetOtp({ to, name, otp, expiresMinutes = 15 }) {
+  const { brevo, smtp } = getEnv();
   const safeName = name || 'Pengguna';
+  const subject = 'Kode OTP Reset Password — Teteth Laundry';
 
   const textBody = [
     `Halo ${safeName},`,
@@ -59,11 +142,25 @@ async function sendPasswordResetOtp({ to, name, otp, expiresMinutes = 15 }) {
     </div>
   `;
 
+  if (String(brevo.apiKey || '').trim()) {
+    await sendViaBrevo({ brevo, smtp, to, safeName, subject, textBody, htmlBody });
+    return;
+  }
+
+  if (!smtp.user || !smtp.pass) {
+    throw new AppError(
+      500,
+      'Konfigurasi email belum tersedia. Isi BREVO_API_KEY atau SMTP_USER dan SMTP_PASS pada environment variables.',
+      'SMTP_NOT_CONFIGURED'
+    );
+  }
+
+  const transporter = createTransporter(smtp);
   try {
     await transporter.sendMail({
       from: smtp.from,
       to,
-      subject: 'Kode OTP Reset Password — Teteth Laundry',
+      subject,
       text: textBody,
       html: htmlBody,
     });
